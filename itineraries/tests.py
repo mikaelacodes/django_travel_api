@@ -184,3 +184,75 @@ class ItineraryPermissionTests(APITestCase):
         self.assertTrue(perm.has_object_permission(self._req(self.owner, 'put'), None, self.trip))
         self.assertTrue(perm.has_object_permission(self._req(self.editor, 'put'), None, self.trip))
         self.assertFalse(perm.has_object_permission(self._req(self.viewer, 'put'), None, self.trip))
+
+
+class CollaboratorWriteTests(APITestCase):
+    """Role enforcement on itinerary writes, through the real endpoints."""
+
+    def setUp(self):
+        self.dest = make_destination('Porto', 'Portugal')
+        self.owner = User.objects.create_user(username='owner3', email='o3@test.local', password='pass12345')
+        self.editor = User.objects.create_user(username='editor3', email='e3@test.local', password='pass12345')
+        self.viewer = User.objects.create_user(username='viewer3', email='v3@test.local', password='pass12345')
+        self.trip = Itinerary.objects.create(
+            title='Porto', destination=self.dest, owner=self.owner,
+            start_date=date(2026, 3, 1), end_date=date(2026, 3, 5), budget=1000,
+        )
+        self.trip.add_collaborator(self.editor, role='editor')
+        self.trip.add_collaborator(self.viewer, role='viewer')
+
+    def test_editor_can_update(self):
+        self.client.force_authenticate(self.editor)
+        resp = self.client.patch(f'/api/v1/itineraries/{self.trip.id}/', {'title': 'Edited'}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+    def test_viewer_cannot_update(self):
+        self.client.force_authenticate(self.viewer)
+        resp = self.client.patch(f'/api/v1/itineraries/{self.trip.id}/', {'title': 'Nope'}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_viewer_cannot_delete(self):
+        self.client.force_authenticate(self.viewer)
+        resp = self.client.delete(f'/api/v1/itineraries/{self.trip.id}/')
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_only_owner_can_share(self):
+        self.client.force_authenticate(self.editor)
+        stranger = User.objects.create_user(username='str', email='str@test.local', password='pass12345')
+        resp = self.client.post(f'/api/v1/itineraries/{self.trip.id}/share/',
+                                {'user_id': stranger.id}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class ItineraryBudgetAndListTests(APITestCase):
+    """Budget-on-create consistency, pagination, and filtering."""
+
+    def setUp(self):
+        self.dest = make_destination('Seville', 'Spain')
+        self.user = User.objects.create_user(username='owner4', email='o4@test.local', password='pass12345')
+        self.client.force_authenticate(self.user)
+
+    def test_list_create_view_also_creates_budget(self):
+        # this path uses ItineraryListSerializer - it used to skip the budget
+        resp = self.client.post('/api/v1/itineraries/list-create/', {
+            'title': 'Via ListCreate', 'destination': self.dest.id,
+            'start_date': '2026-04-01', 'end_date': '2026-04-05', 'budget': 900,
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(Budget.objects.filter(itinerary_id=resp.data['id']).exists())
+
+    def test_trip_search_is_paginated(self):
+        resp = self.client.get('/api/v1/itineraries/search/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn('results', resp.data)
+        self.assertIn('count', resp.data)
+
+    def test_status_filter(self):
+        Itinerary.objects.create(
+            title='Booked trip', destination=self.dest, owner=self.user,
+            start_date=date(2026, 5, 1), end_date=date(2026, 5, 3), budget=500,
+            status=Itinerary.StatusChoices.BOOKED,
+        )
+        resp = self.client.get('/api/v1/itineraries/?status=booked')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(all(row['status'] == 'booked' for row in resp.data['results']))

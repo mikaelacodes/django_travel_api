@@ -1,4 +1,7 @@
+import re
+
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework import status
@@ -106,3 +109,43 @@ class AuthTests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('N3wPass!456'))
+
+
+class PasswordResetTests(APITestCase):
+    """The reset flow must email the token, never return it in the response."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='reset', email='reset@test.local', password='Str0ngPass!23'
+        )
+
+    def test_request_never_leaks_the_token(self):
+        resp = self.client.post('/api/v1/accounts/password/reset/',
+                                {'email': 'reset@test.local'}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        # the token/uid must NOT be in the API response...
+        self.assertNotIn('token', resp.data)
+        self.assertNotIn('uid', resp.data)
+        # ...it goes to the account's inbox instead
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('reset@test.local', mail.outbox[0].to)
+
+    def test_unknown_email_gives_same_reply_and_sends_nothing(self):
+        resp = self.client.post('/api/v1/accounts/password/reset/',
+                                {'email': 'nobody@test.local'}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_full_reset_flow_with_emailed_token(self):
+        self.client.post('/api/v1/accounts/password/reset/',
+                         {'email': 'reset@test.local'}, format='json')
+        # pull the uid + token back out of the emailed link
+        match = re.search(r'uid=([^&\s]+)&token=([^&\s]+)', mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        uid, token = match.group(1), match.group(2)
+        resp = self.client.post('/api/v1/accounts/password/reset/confirm/', {
+            'uid': uid, 'token': token, 'new_password': 'N3wPass!789',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('N3wPass!789'))

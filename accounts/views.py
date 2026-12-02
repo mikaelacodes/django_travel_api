@@ -1,5 +1,7 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import generics, permissions, status
@@ -93,22 +95,35 @@ def change_password(request):
 @permission_classes([permissions.AllowAny])
 def password_reset_request(request):
     """
-    Start a password reset. Normally we'd email the uid + token; here we just
-    return them so the flow is testable. We always give the same response so
-    nobody can use this to sniff out which emails have accounts.
+    Start a password reset. We email the reset link to the account holder and
+    never put the token in the API response - otherwise anyone who knows an
+    email could reset that account. We also give the same reply whether or not
+    the email exists, so this can't be used to probe for accounts.
     """
     serializer = PasswordResetRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     generic_response = {'detail': 'If that email exists, a reset link has been sent'}
 
     user = User.objects.filter(email=serializer.validated_data['email']).first()
-    if not user:
-        return Response(generic_response)
+    if user is not None:
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        reset_link = f"{settings.PASSWORD_RESET_URL}?uid={uid}&token={token}"
+        # send it to the account's email - in dev this prints to the console
+        send_mail(
+            subject='Reset your Travel API password',
+            message=(
+                f"Hi {user.username},\n\n"
+                f"Use this link to reset your password:\n{reset_link}\n\n"
+                f"If you didn't ask for this, you can ignore this email."
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            fail_silently=True,
+        )
 
-    uid = urlsafe_base64_encode(force_bytes(user.pk))
-    token = default_token_generator.make_token(user)
-    # dev convenience: hand back the uid/token so you can test the confirm step
-    return Response({**generic_response, 'uid': uid, 'token': token})
+    # same response either way - the token only ever goes to the real inbox
+    return Response(generic_response)
 
 
 @api_view(['POST'])

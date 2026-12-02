@@ -84,13 +84,6 @@ class ItineraryDetailSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'end_date': 'End date must be after start date'})
         return data
 
-    def create(self, validated_data):
-        # make the trip, then give it an empty budget to fill in later
-        itinerary = Itinerary.objects.create(**validated_data)
-        from budgets.models import Budget
-        Budget.objects.get_or_create(itinerary=itinerary)
-        return itinerary
-
 
 class ItineraryCreateUpdateSerializer(serializers.ModelSerializer):
     """Leaner serializer for create/update - only the fields a user actually fills in."""
@@ -104,12 +97,9 @@ class ItineraryCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Budget has to be more than zero')
         return value
 
-    def create(self, validated_data):
-        # same auto-budget behaviour so it works no matter which serializer creates the trip
-        itinerary = Itinerary.objects.create(**validated_data)
-        from budgets.models import Budget
-        Budget.objects.get_or_create(itinerary=itinerary)
-        return itinerary
+    # budget creation now lives in a post_save signal (see itineraries/signals.py),
+    # so every create path - this serializer, the list-create view, duplicate,
+    # the admin - gets a budget without each one remembering to make it.
 
     def to_representation(self, instance):
         # respond with the full detail shape so the client gets everything back

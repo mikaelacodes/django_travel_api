@@ -17,11 +17,10 @@ class DestinationReviewsView(generics.ListAPIView):
 
     def get_queryset(self):
         destination_id = self.kwargs['destination_id']
-        # pull the reviewer along, and skip the big image blob we don't show here
+        # pull the reviewer along in the same query
         return (
             Review.objects.filter(destination_id=destination_id)
             .select_related('user')
-            .defer('images')
             .order_by('-created_at')
         )
 
@@ -46,11 +45,9 @@ class ReviewViewSet(viewsets.ModelViewSet):
     ordering_fields = ['created_at', 'rating', 'helpful_count']
 
     def get_queryset(self):
-        # only pull the two columns the list actually leans on for related data
-        return Review.objects.select_related('user', 'destination').only(
-            'id', 'title', 'content', 'rating', 'helpful_count', 'created_at',
-            'user__username', 'destination__name',
-        )
+        # the serializer returns all fields, so pull the related rows in one go
+        # rather than deferring columns it will end up reading anyway
+        return Review.objects.select_related('user', 'destination', 'accommodation', 'activity')
 
     def get_permissions(self):
         # reads are open; writes need to be authenticated and the author

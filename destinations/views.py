@@ -1,4 +1,4 @@
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Avg, Count, Prefetch, Q
 from rest_framework import filters, generics, permissions, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
@@ -58,10 +58,10 @@ class DestinationSearchView(APIView):
                 | Q(country__icontains=query)
                 | Q(description__icontains=query)
             )
-        # rank by how many reviews each place has, most-reviewed first
+        # annotate the rating + count so the serializer doesn't run a query per
+        # row, and rank by how many reviews each place has
         results = (
-            results.annotate(num_reviews=Count('reviews'))
-            .prefetch_related('reviews')
+            results.annotate(num_reviews=Count('reviews'), avg_rating=Avg('reviews__rating'))
             .order_by('-num_reviews', 'name')
         )
         serializer = DestinationListSerializer(results, many=True, context={'request': request})
@@ -87,7 +87,9 @@ class DestinationsByCountryView(generics.ListAPIView):
     def get_queryset(self):
         # country is a <str:country> path bit - match it case-insensitively
         country = self.kwargs['country']
-        return Destination.objects.filter(is_active=True, country__iexact=country)
+        return Destination.objects.filter(is_active=True, country__iexact=country).annotate(
+            num_reviews=Count('reviews'), avg_rating=Avg('reviews__rating')
+        ).order_by('name')
 
 
 class DestinationViewSet(viewsets.ReadOnlyModelViewSet):
@@ -96,11 +98,18 @@ class DestinationViewSet(viewsets.ReadOnlyModelViewSet):
     admin). Uses a light serializer for the list and the full one for detail.
     """
 
-    # prefetch the available activities (via a Prefetch object so we can filter
-    # them) and reviews, since the detail serializer reaches for both
-    queryset = Destination.objects.filter(is_active=True).prefetch_related(
-        Prefetch('activities', queryset=Activity.objects.filter(is_available=True)),
-        'reviews',
+    # annotate rating + review count (so the list serializer stays one query),
+    # and prefetch the available activities + reviews the detail view reaches for
+    queryset = (
+        Destination.objects.filter(is_active=True)
+        .annotate(num_reviews=Count('reviews'), avg_rating=Avg('reviews__rating'))
+        .prefetch_related(
+            Prefetch('activities', queryset=Activity.objects.filter(is_available=True)),
+            'reviews',
+        )
+        # annotate can drop the model's default ordering; pin it so pagination
+        # doesn't warn about an unordered list
+        .order_by('name')
     )
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_class = DestinationFilter

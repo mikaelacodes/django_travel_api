@@ -6,7 +6,7 @@ from .models import Destination
 class DestinationListSerializer(serializers.ModelSerializer):
     """Slim version for list pages - just enough to fill a card."""
 
-    average_rating = serializers.ReadOnlyField()
+    average_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -17,8 +17,17 @@ class DestinationListSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id']
 
+    def get_average_rating(self, obj):
+        # prefer the value the view annotated (one query for the whole list);
+        # fall back to the model property if it wasn't annotated
+        annotated = getattr(obj, 'avg_rating', None)
+        if annotated is not None:
+            return round(float(annotated), 2)
+        return obj.average_rating
+
     def get_review_count(self, obj):
-        return obj.reviews.count()
+        annotated = getattr(obj, 'num_reviews', None)
+        return annotated if annotated is not None else obj.reviews.count()
 
 
 class DestinationDetailSerializer(DestinationListSerializer):

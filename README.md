@@ -49,14 +49,22 @@ The API is then at `http://127.0.0.1:8000/`.
 | `DEBUG` | Debug mode | `False` |
 | `ALLOWED_HOSTS` | Comma-separated hosts | `localhost,127.0.0.1` |
 | `DB_ENGINE` / `DB_NAME` … | Database config | SQLite |
+| `EMAIL_BACKEND` | Where password-reset emails go | console (prints to terminal) |
+| `DEFAULT_FROM_EMAIL` | From address on reset emails | `no-reply@travelapi.local` |
+| `PASSWORD_RESET_URL` | Base link used in reset emails | `http://localhost:8000/reset-password` |
 
-The `.env` file and `db.sqlite3` are gitignored — never commit them.
+The `.env` file and `db.sqlite3` are gitignored — never commit them. In
+development the console email backend just prints reset emails to the terminal;
+point `EMAIL_BACKEND` at a real SMTP backend in production.
 
 ## Running the tests
 
 ```bash
-pytest                            # run the suite (47 tests)
-pytest --cov=. --cov-report=term  # with coverage (~88%)
+pytest                            # run the suite (65 tests)
+# coverage across the apps (currently ~91%)
+pytest --cov=accounts --cov=destinations --cov=itineraries \
+       --cov=bookings --cov=reviews --cov=budgets --cov=travel_api \
+       --cov-report=term-missing
 ```
 
 ## Documentation
@@ -87,6 +95,12 @@ curl -X POST http://127.0.0.1:8000/api/v1/accounts/token/refresh/ \
   -H "Content-Type: application/json" -d '{"refresh":"<refresh-token>"}'
 ```
 
+**Password reset** is two steps and email-based for security: `POST
+accounts/password/reset/` with an email sends a reset link to that inbox (the
+token is never returned in the response), and `POST
+accounts/password/reset/confirm/` with the emailed `uid` + `token` + a new
+password completes it. In dev, the link prints to the server console.
+
 ## Key endpoints
 
 All routes are versioned under `/api/v1/`.
@@ -95,12 +109,19 @@ All routes are versioned under `/api/v1/`.
 |------|----------|-------|
 | Auth | `accounts/register/`, `accounts/login/`, `accounts/token/refresh/` | Get / refresh tokens |
 | Profile | `accounts/profile/`, `accounts/password/change/` | Manage your account |
+| Password reset | `accounts/password/reset/`, `.../reset/confirm/` | Email-based, two-step |
 | Destinations | `destinations/` (+ `search/`, `country/<name>/`) | Browse (read-only) |
 | Itineraries | `itineraries/` | Full CRUD + `duplicate/`, `upcoming/`, `share/` |
 | Bookings | `bookings/` | CRUD + `confirm/`, `cancel/`, `bulk-update/` |
 | Reviews | `reviews/` | CRUD, author-only edits |
 | Budgets | `budgets/`, `expenses/` | Per-trip budgets and expenses |
 | Analytics | `analytics/`, `analytics/budget_summary/` | Cross-trip stats |
+| Activity log | `activity-logs/` | Read-only audit trail (your own actions) |
+
+**Who can do what:** a trip's owner has full control. Collaborators are added
+with a role — `viewer` (read-only) or `editor`/`admin` (can edit the trip).
+Deleting and sharing a trip are owner-only. Bookings, expenses and reviews are
+scoped to the user who created them.
 
 ## Entity relationship diagram
 
@@ -121,7 +142,13 @@ erDiagram
     ACCOMMODATION ||--o{ BOOKING : "booked as"
     ACTIVITY ||--o{ BOOKING : "booked as"
     DAILYPLAN }o--o{ ACTIVITY : includes
+    USER ||--o{ ACTIVITYLOG : "acts, logged in"
+    ITINERARY ||--o{ ACTIVITYLOG : "changes logged in"
 ```
+
+A rendered version lives at [docs/erd.svg](docs/erd.svg), with the full planning
+document (endpoint list, permission matrix, testing strategy) in
+[docs/PLANNING.md](docs/PLANNING.md).
 
 ## Project structure
 
@@ -146,3 +173,10 @@ Each app follows Django conventions: `models.py`, `serializers.py`, `views.py`,
 
 - `DEBUG` defaults to `False` and the `SECRET_KEY` comes from the environment —
   no secrets in source.
+- Password-reset tokens are emailed, never returned by the API.
+- Every trip automatically gets a `Budget` the moment it's created, via a
+  `post_save` signal in `itineraries/signals.py` — so all creation paths are
+  consistent.
+- The same signal writes an `ActivityLog` entry when a trip is created, updated
+  or deleted, giving a simple audit trail you can read at `activity-logs/`.
+- Uploaded images are size- and type-validated (see `travel_api/validators.py`).

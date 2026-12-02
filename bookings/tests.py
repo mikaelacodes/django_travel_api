@@ -99,3 +99,13 @@ class BookingAPITests(APITestCase):
         self.assertFalse(IsBookingOwner().has_object_permission(req, None, self.booking))
         req.user = self.owner
         self.assertTrue(IsBookingOwner().has_object_permission(req, None, self.booking))
+
+    def test_bulk_update_rejects_invalid_status(self):
+        self.client.force_authenticate(self.owner)
+        resp = self.client.post('/api/v1/bookings/bulk-update/', {
+            'ids': [self.booking.id], 'status': 'not-a-real-status',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        # and the booking's status should be untouched
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.status, Booking.StatusChoices.PENDING)

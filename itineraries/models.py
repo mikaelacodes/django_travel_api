@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
@@ -48,14 +50,14 @@ class Itinerary(models.Model):
     budget = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        validators=[MinValueValidator(0)],
+        validators=[MinValueValidator(Decimal('0'))],
         help_text='Planned total budget in USD.',
     )
     actual_spent = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         default=0,
-        validators=[MinValueValidator(0)],
+        validators=[MinValueValidator(Decimal('0'))],
         help_text='Amount actually spent so far.',
     )
     status = models.CharField(
@@ -164,6 +166,13 @@ class DailyPlan(models.Model):
 
     def __str__(self):
         return f"Day {self.day_number}: {self.title}"
+
+    def clean(self):
+        # a day has to actually fall inside the trip it belongs to
+        if self.itinerary_id and self.date:
+            trip = self.itinerary
+            if self.date < trip.start_date or self.date > trip.end_date:
+                raise ValidationError('This day falls outside the trip dates')
 
 
 class ActivityLog(models.Model):

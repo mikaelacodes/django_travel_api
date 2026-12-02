@@ -48,8 +48,11 @@ def trip_search(request):
         if max_budget:
             trips = trips.filter(budget__lte=max_budget)
 
-        serializer = ItineraryListSerializer(trips, many=True, context={'request': request})
-        return Response(serializer.data)
+        # paginate so a big result set doesn't come back all at once
+        paginator = StandardResultsPagination()
+        page = paginator.paginate_queryset(trips, request)
+        serializer = ItineraryListSerializer(page, many=True, context={'request': request})
+        return paginator.get_paginated_response(serializer.data)
 
     # POST - remember what they searched for
     prefs = request.user.travel_preferences or {}
@@ -200,10 +203,22 @@ class ItineraryViewSet(viewsets.ModelViewSet):
             return ItineraryCreateUpdateSerializer
         return ItineraryDetailSerializer
 
+    def get_permissions(self):
+        # the queryset includes trips you only collaborate on, so lock writes
+        # down by role here. this also covers the custom actions, since what we
+        # return wins over any permissions set on the @action itself.
+        if self.action in ('update', 'partial_update', 'duplicate'):
+            # owner or an editor/admin collaborator can change a trip
+            return [permissions.IsAuthenticated(), CanEditItinerary()]
+        if self.action in ('destroy', 'share_with_user'):
+            # deleting and sharing are owner-only
+            return [permissions.IsAuthenticated(), IsTripOwner()]
+        return [permissions.IsAuthenticated()]
+
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
-    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated, CanEditItinerary])
+    @action(detail=True, methods=['post'])  # permissions handled in get_permissions
     def duplicate(self, request, pk=None):
         """Copy an existing trip into a fresh one (status back to planning)."""
         original = self.get_object()
@@ -221,9 +236,9 @@ class ItineraryViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    @action(detail=True, methods=['post'], url_path='share')
+    @action(detail=True, methods=['post'], url_path='share')  # owner-only via get_permissions
     def share_with_user(self, request, pk=None):
-        """Share this trip with another user by their id."""
+        """Share this trip with another user by their id. Owner only."""
         trip = self.get_object()
         user = generics.get_object_or_404(User, pk=request.data.get('user_id'))
         role = request.data.get('role', 'viewer')

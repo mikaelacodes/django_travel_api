@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from decimal import Decimal
+
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -33,7 +35,7 @@ class Accommodation(models.Model):
     price_per_night = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        validators=[MinValueValidator(0)],
+        validators=[MinValueValidator(Decimal('0'))],
         help_text='Nightly price in USD.',
     )
     max_guests = models.PositiveIntegerField(help_text='Maximum number of guests.')
@@ -88,7 +90,7 @@ class Activity(models.Model):
     price = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        validators=[MinValueValidator(0)],
+        validators=[MinValueValidator(Decimal('0'))],
         help_text='Price per participant in USD.',
     )
     max_participants = models.PositiveIntegerField(null=True, blank=True)
@@ -154,7 +156,7 @@ class Booking(models.Model):
     check_in = models.DateField(null=True, blank=True, help_text='Check-in date (accommodations).')
     check_out = models.DateField(null=True, blank=True, help_text='Check-out date (accommodations).')
     guests_count = models.PositiveIntegerField(default=1)
-    price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal('0'))])
     status = models.CharField(
         max_length=20,
         choices=StatusChoices.choices,

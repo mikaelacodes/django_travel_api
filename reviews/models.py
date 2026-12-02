@@ -9,8 +9,8 @@ from destinations.models import Destination
 
 class Review(models.Model):
     """
-    A star rating + write-up from a user. It's about exactly one thing: a
-    destination, an accommodation, or an activity (enforced in clean()).
+    A star rating + write-up from a user. A
+    destination, an accommodation, or an activity.
     """
 
     user = models.ForeignKey(
@@ -18,7 +18,6 @@ class Review(models.Model):
         on_delete=models.CASCADE,
         related_name='reviews',
     )
-    # all three targets are nullable - only one of them gets filled in per review
     destination = models.ForeignKey(
         Destination,
         on_delete=models.CASCADE,
@@ -40,7 +39,7 @@ class Review(models.Model):
         null=True,
         blank=True,
     )
-    # validators keep it to a sane 1-5 stars
+    # keep it to 1-5 stars
     rating = models.PositiveIntegerField(
         validators=[MinValueValidator(1), MaxValueValidator(5)],
         help_text='Star rating from 1 to 5.',
@@ -64,7 +63,6 @@ class Review(models.Model):
         return f"{self.title} by {self.user.username}"
 
     def clean(self):
-        # count how many targets are set - it has to be exactly one
         review_targets = [self.destination, self.accommodation, self.activity]
         if sum(1 for target in review_targets if target) != 1:
             raise ValidationError('Review must be for exactly one item')

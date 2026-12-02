@@ -5,6 +5,15 @@ from .models import ActivityLog, Itinerary
 
 
 @receiver(post_save, sender=Itinerary)
+def create_budget_for_new_trip(sender, instance, created, **kwargs):
+    # one shared place for this: every trip gets a budget the moment it's made,
+    # no matter which view/serializer created it
+    if created:
+        from budgets.models import Budget
+        Budget.objects.get_or_create(itinerary=instance)
+
+
+@receiver(post_save, sender=Itinerary)
 def log_itinerary_saved(sender, instance, created, **kwargs):
     # record whether a trip was just created or edited
     if not instance.owner_id:

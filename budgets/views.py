@@ -1,6 +1,7 @@
 from django.db.models import Avg, Count, F, Q, Sum
 from rest_framework import filters, permissions, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from django_filters.rest_framework import DjangoFilterBackend
@@ -12,7 +13,7 @@ from .serializers import BudgetSerializer, ExpenseSerializer
 
 
 class ExpenseViewSet(viewsets.ModelViewSet):
-    """CRUD for expenses. You only ever see expenses on your own trips."""
+    """CRUD for expenses. You only ever see or touch expenses on your own trips."""
 
     serializer_class = ExpenseSerializer
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
@@ -23,6 +24,13 @@ class ExpenseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         # scope to expenses that belong to trips this user owns
         return Expense.objects.filter(itinerary__owner=self.request.user).select_related('itinerary')
+
+    def perform_create(self, serializer):
+        # don't let someone log an expense against a trip that isn't theirs
+        itinerary = serializer.validated_data.get('itinerary')
+        if itinerary is None or itinerary.owner_id != self.request.user.id:
+            raise PermissionDenied("You can only add expenses to your own trips.")
+        serializer.save()
 
 
 class BudgetViewSet(viewsets.ReadOnlyModelViewSet):

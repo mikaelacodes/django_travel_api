@@ -20,8 +20,7 @@ from .serializers import (
 @permission_classes([permissions.IsAuthenticated])
 def bulk_update_bookings(request):
     """
-    Update a bunch of the user's bookings in one go. Body looks like:
-    {"ids": [1, 2, 3], "status": "confirmed"}. We only touch bookings that
+    Update a bunch of the user's bookings in one go. We only touch bookings that
     actually belong to the caller, and do it all in one transaction.
     """
     ids = request.data.get('ids', [])
@@ -30,6 +29,14 @@ def bulk_update_bookings(request):
     if not ids or not new_status:
         return Response(
             {'error': 'Send a list of "ids" and a "status" to set'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # only allow real statuses, not any string the caller makes up
+    if new_status not in Booking.StatusChoices.values:
+        return Response(
+            {'error': f'"{new_status}" is not a valid status. '
+                      f'Choose one of: {", ".join(Booking.StatusChoices.values)}'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 

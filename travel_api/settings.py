@@ -155,3 +155,12 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
 }
+
+
+# --- Email -------------------------------------------------------------------
+# password-reset tokens go out by email, never in an API response. in dev the
+# console backend just prints the email to the terminal; swap EMAIL_BACKEND for
+# a real SMTP one in production.
+EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend')
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@travelapi.local')
+PASSWORD_RESET_URL = config('PASSWORD_RESET_URL', default='http://localhost:8000/reset-password')

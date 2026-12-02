@@ -4,7 +4,7 @@ from .models import Booking
 
 
 class BookingFilter(filters.FilterSet):
-    """Filters for a user's bookings - price range, date range, status, and trip."""
+    """Filters for a user's bookings -> price range, date range, status, and trip."""
 
     min_price = filters.NumberFilter(field_name='price', lookup_expr='gte')
     max_price = filters.NumberFilter(field_name='price', lookup_expr='lte')
